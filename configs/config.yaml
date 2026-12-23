@@ -1,0 +1,77 @@
+seed: 42
+
+paths:
+  dataset_url: "https://archive.ics.uci.edu/static/public/231/pamap2+physical+activity+monitoring.zip"
+  raw_dir: data/raw
+  results_dir: results
+  model_file: models/best_model.pkl
+
+subjects:
+  # 109 is excluded: it only performed rope jumping.
+  development: [101, 102, 103, 104, 106, 107]
+  # Used once, for the final configuration.
+  test: [105, 108]
+
+# Every experiment changes one factor of this reference.
+reference:
+  sampling_rate_hz: 100
+  window_s: 5.0
+  step_s: 2.5
+  imu_locations: [hand, chest, ankle]
+  imu_sensors: [acc16, gyro]
+  use_heart_rate: true
+  imputation:
+    method: linear
+    max_gap_s: 1.0
+  anti_aliasing:
+    enabled: true
+    type: butterworth
+    order: 8
+    cutoff_fraction_of_nyquist: 0.8
+    zero_phase: true
+  heart_rate_alignment: last_known
+  filter: none
+
+features:
+  # RMS amplitude per band; a band above Nyquist is unobservable and set to 0.
+  band_edges_hz: [0.3, 1, 2.5, 5, 10, 20, 50]
+
+evaluation:
+  outer_cv: leave_one_subject_out
+  inner_cv: leave_one_subject_out
+  primary_metric: macro_f1
+  # Macro-F1 of a fold averages over the classes performed by its subject.
+  absent_classes: excluded_from_fold_average
+  confidence_level: 0.95
+
+model_grids:
+  knn:
+    n_neighbors: [1, 5, 15, 31]
+    metric: [manhattan, euclidean, cosine]
+  logistic_regression:
+    C: [0.01, 0.1, 1, 10]
+  lda:
+    shrinkage: [null, auto]
+  qda:
+    reg_param: [0.01, 0.1, 0.5]
+  decision_tree:
+    criterion: [gini, entropy]
+    max_depth: [5, 10, 20, null]
+    min_samples_leaf: [1, 5, 20]
+  random_forest:
+    n_estimators: [100, 300]
+    max_features: [sqrt, 0.3, 1.0]
+    min_samples_leaf: [1, 5]
+  adaboost:
+    max_depth: [1, 3]
+    n_estimators: [100, 300]
+    learning_rate: [0.1, 0.5, 1.0]
+
+experiments:
+  sampling_rates_hz: [100, 50, 25, 20, 10, 5, 2]
+  # Written before any result was seen.
+  minimum_rate_criterion:
+    max_mean_macro_f1_loss: 0.02
+    max_activity_f1_loss: 0.05
+    # The rate and every higher tested rate must both satisfy the two limits.
+    require_all_higher_rates: true
