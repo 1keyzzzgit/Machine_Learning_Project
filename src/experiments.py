@@ -26,6 +26,7 @@ from src.data import (
 from src.evaluate import paired_differences, score_subject, summarise
 from src.features import FeatureSet, PipelineSettings, build_features, recording_features
 from src.model import MODEL_NAMES, build_model
+from src.plots import draw_figures
 from src.preprocessing import RAW_RATE_HZ, downsample, fill_gaps
 from src.train import cross_validate, tune_per_fold
 
@@ -596,6 +597,32 @@ def evaluate_final_model(study: Study) -> None:
     study.save(table, "final_test_confusion")
 
 
+def diagnose_test_subjects(study: Study) -> None:
+    """Describe how the test subjects differ from training; nothing is refitted."""
+    artifact = joblib.load(study.config["paths"]["model_file"])
+    settings = artifact["settings"]
+    test_recordings = load_recordings(study.config, study.config["subjects"]["test"])
+    data = stack_feature_sets(
+        [build_features(study.recordings, settings), build_features(test_recordings, settings)]
+    )
+    keys = [data.windows["activity"].map(ACTIVITY_NAMES), data.windows["subject"]]
+    means = data.X.groupby(keys).mean()
+    study.save(means.reset_index(), "final_feature_means")
+
+    subjects = means.index.get_level_values("subject")
+    training = means[subjects.isin(study.config["subjects"]["development"])]
+    training = training.groupby("activity").mean()
+    scale = artifact["model"][0].scale_
+    shifts = {
+        f"subject_{subject}": (
+            (means.xs(subject, level="subject") - training) / scale
+        ).abs().mean()
+        for subject in study.config["subjects"]["test"]
+    }
+    table = pd.DataFrame(shifts).rename_axis("feature").reset_index()
+    study.save(table, "final_test_feature_shifts")
+
+
 EXPERIMENTS = {
     "tune": tune,
     "e1": run_missing_values,
@@ -608,5 +635,7 @@ EXPERIMENTS = {
     "importance": run_importance,
     "e7": run_clustering,
     "final_test": evaluate_final_model,
+    "diagnosis": diagnose_test_subjects,
     "sample": lambda study: write_sample(study.config),
+    "figures": lambda study: draw_figures(study.config, study.recordings),
 }
