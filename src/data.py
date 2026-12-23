@@ -26,6 +26,9 @@ ACTIVITY_NAMES = {
     24: "rope_jumping",
 }
 
+# One and a half nominal steps: any lost row starts a new segment.
+MAX_CLOCK_STEP_S = 0.015
+
 SUBJECT_IDS = tuple(range(101, 110))
 IMU_LOCATIONS = ("hand", "chest", "ankle")
 _IMU_CHANNELS = (
@@ -48,6 +51,21 @@ class Segment:
     subject_id: int
     activity_id: int
     frame: pd.DataFrame
+
+
+@dataclass(frozen=True)
+class Recording:
+    """Channels of one continuous segment kept by the pipeline, at 100 Hz.
+
+    ``imu`` holds, for each location, acceleration x, y, z then angular rate x, y, z.
+    """
+
+    subject_id: int
+    activity_id: int
+    times: np.ndarray
+    imu: np.ndarray
+    heart_rate_times: np.ndarray
+    heart_rate: np.ndarray
 
 
 def download_dataset(url: str, raw_dir: Path) -> Path:
@@ -107,3 +125,42 @@ def split_segments(
         for start, stop in zip(bounds[:-1], bounds[1:])
         if activity[start] in ACTIVITY_NAMES
     ]
+
+
+def to_recording(segment: Segment) -> Recording:
+    """Keep the 16 g accelerometer, the gyroscope and the valid heart-rate measures."""
+    columns = [
+        f"{location}_{sensor}_{axis}"
+        for location in IMU_LOCATIONS
+        for sensor in ("acc16", "gyro")
+        for axis in "xyz"
+    ]
+    frame = segment.frame
+    has_heart_rate = frame["heart_rate"].notna()
+    return Recording(
+        subject_id=segment.subject_id,
+        activity_id=segment.activity_id,
+        times=frame["timestamp"].to_numpy(),
+        imu=frame[columns].to_numpy(),
+        heart_rate_times=frame.loc[has_heart_rate, "timestamp"].to_numpy(),
+        heart_rate=frame.loc[has_heart_rate, "heart_rate"].to_numpy(),
+    )
+
+
+def load_recordings(config: dict, subject_ids: list[int]) -> list[Recording]:
+    """Return the segments long enough for one window, downloading data if needed."""
+    protocol_dir = download_dataset(config["paths"]["dataset_url"], Path(config["paths"]["raw_dir"]))
+    recordings = []
+    for subject_id in subject_ids:
+        frame = load_subject(protocol_dir, subject_id)
+        for segment in split_segments(frame, subject_id, max_time_step_s=MAX_CLOCK_STEP_S):
+            if len(segment.frame) >= config["reference"]["window_s"] * 100:
+                recordings.append(to_recording(segment))
+    return recordings
+
+
+def load_heart_rate_stream(config: dict, subject_id: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return every heart-rate measure of a subject, transitions included."""
+    protocol_dir = download_dataset(config["paths"]["dataset_url"], Path(config["paths"]["raw_dir"]))
+    frame = load_subject(protocol_dir, subject_id).dropna(subset=["heart_rate"])
+    return frame["timestamp"].to_numpy(), frame["heart_rate"].to_numpy()

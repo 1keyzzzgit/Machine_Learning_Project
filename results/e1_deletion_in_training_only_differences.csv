@@ -1,0 +1,3 @@
+model,condition,reference,mean_difference,ci_low,ci_high,subjects_improved,subjects
+lda,deletion,linear,-0.05760724543114135,-0.11843425672232645,0.003219765860043744,1,6
+random_forest,deletion,linear,-0.20733282350700397,-0.30316754751789227,-0.11149809949611567,0,6

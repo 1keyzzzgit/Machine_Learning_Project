@@ -1,0 +1,13 @@
+activity,complete,windows
+lying,512,570
+sitting,457,533
+standing,315,562
+walking,25,692
+running,14,222
+cycling,96,450
+nordic_walking,22,524
+ascending_stairs,291,347
+descending_stairs,239,311
+vacuum_cleaning,264,498
+ironing,367,680
+rope_jumping,2,102

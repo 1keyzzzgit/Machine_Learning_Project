@@ -53,7 +53,7 @@ model_grids:
   lda:
     shrinkage: [null, auto]
   qda:
-    reg_param: [0.01, 0.1, 0.5]
+    shrinkage: [0.01, 0.1, 0.5]
   decision_tree:
     criterion: [gini, entropy]
     max_depth: [5, 10, 20, null]
@@ -67,7 +67,38 @@ model_grids:
     n_estimators: [100, 300]
     learning_rate: [0.1, 0.5, 1.0]
 
+n_jobs: 16
+
 experiments:
+  contrast_models: [lda, random_forest]
+  missing_values:
+    methods: [last_value, linear, pchip, spline]
+    # Whole-sensor dropouts added to the recordings, one duration at a time.
+    artificial_gap_durations_s: [0.1, 0.5, 1.0, 2.0]
+    artificial_missing_fraction: 0.10
+  heart_rate:
+    alignments: [last_known, nearest, linear, window_statistics]
+    # Positive offset: the heart rate reaches the pipeline late.
+    offsets_s: [-60, -30, -10, -5, -1, 0, 1, 5, 10, 30, 60]
+  filtering:
+    order: 4
+    lowpass_cutoffs_hz: [5, 10, 20]
+    window_widths_s: [0.05, 0.15]
+    gravity_cutoff_hz: 0.3
+    causal_cutoff_hz: 10
+    # Rate at which filtering and decimation effects are separated.
+    decomposition_rate_hz: 10
+  rate_mismatch:
+    models: [lda, random_forest, knn]
+  cost:
+    timing_repeats: 300
+    bytes_per_imu_value: 2      # 13-bit samples stored on 16 bits
+    bytes_per_heart_rate_value: 1
+    heart_rate_values_per_s: 9
+  clustering:
+    k_values: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    n_init: 20
+  permutation_repeats: 10
   sampling_rates_hz: [100, 50, 25, 20, 10, 5, 2]
   # Written before any result was seen.
   minimum_rate_criterion:
@@ -75,3 +106,8 @@ experiments:
     max_activity_f1_loss: 0.05
     # The rate and every higher tested rate must both satisfy the two limits.
     require_all_higher_rates: true
+
+# Proposed after E6, from development subjects only.
+final:
+  sampling_rate_hz: 20
+  model: logistic_regression

@@ -1,0 +1,10 @@
+model,condition,reference,mean_difference,ci_low,ci_high,subjects_improved,subjects
+lda,no_heart_rate,last_known,-0.0028381138182830465,-0.005835190207328669,0.00015896257076257556,2,6
+lda,nearest,last_known,0.0,0.0,0.0,0,6
+lda,linear,last_known,0.0,0.0,0.0,0,6
+lda,window_statistics,last_known,0.0,0.0,0.0,0,6
+lda,heart_rate_only,last_known,-0.7416780921861167,-0.7908508281994976,-0.6925053561727358,0,6
+random_forest,no_heart_rate,last_known,-0.0017382823508362844,-0.008462055186644842,0.004985490484972272,2,6
+random_forest,nearest,last_known,0.0006225395736218312,-0.003207179193961094,0.004452258341204756,4,6
+random_forest,linear,last_known,0.00047531496022538516,-0.0036579993397895375,0.004608629260240308,4,6
+random_forest,window_statistics,last_known,-0.001114553003117617,-0.004779305619966645,0.0025501996137314116,3,6

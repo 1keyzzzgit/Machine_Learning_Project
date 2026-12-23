@@ -13,7 +13,14 @@ import numpy as np
 import pandas as pd
 from scipy.signal import welch
 
-from src.data import ACTIVITY_NAMES, IMU_LOCATIONS, SUBJECT_IDS, load_subject, split_segments
+from src.data import (
+    ACTIVITY_NAMES,
+    IMU_LOCATIONS,
+    MAX_CLOCK_STEP_S,
+    SUBJECT_IDS,
+    load_subject,
+    split_segments,
+)
 
 NOMINAL_STEP_S = 0.01
 STANDARD_GRAVITY = 9.80665
@@ -46,7 +53,7 @@ def describe_clock(frame: pd.DataFrame, subject_id: int) -> dict:
 def describe_segments(frame: pd.DataFrame, subject_id: int) -> tuple[list, list, list, list]:
     """Collect durations, missing runs, heart-rate intervals and saturation."""
     durations, gaps, heart_rate_steps, saturation = [], [], [], []
-    for segment in split_segments(frame, subject_id, max_time_step_s=1.5 * NOMINAL_STEP_S):
+    for segment in split_segments(frame, subject_id, max_time_step_s=MAX_CLOCK_STEP_S):
         data = segment.frame
         activity = ACTIVITY_NAMES[segment.activity_id]
         key = {"subject": subject_id, "activity": activity}
@@ -81,7 +88,7 @@ def describe_windows(frame: pd.DataFrame, subject_id: int) -> list[dict]:
     columns = [f"{loc}_{sensor}_x" for loc in IMU_LOCATIONS for sensor in ("acc16", "gyro")]
     window, step = round(WINDOW_S / NOMINAL_STEP_S), round(STEP_S / NOMINAL_STEP_S)
     rows = []
-    for segment in split_segments(frame, subject_id, max_time_step_s=1.5 * NOMINAL_STEP_S):
+    for segment in split_segments(frame, subject_id, max_time_step_s=MAX_CLOCK_STEP_S):
         is_missing = segment.frame[columns].isna().any(axis=1).to_numpy()
         starts = range(0, len(is_missing) - window + 1, step)
         rows.append(
@@ -98,7 +105,7 @@ def describe_windows(frame: pd.DataFrame, subject_id: int) -> list[dict]:
 def describe_spectrum(frame: pd.DataFrame, subject_id: int) -> list[dict]:
     """Share of the acceleration variance above 0.3 Hz that falls in each band."""
     rows = []
-    for segment in split_segments(frame, subject_id, max_time_step_s=1.5 * NOMINAL_STEP_S):
+    for segment in split_segments(frame, subject_id, max_time_step_s=MAX_CLOCK_STEP_S):
         if len(segment.frame) * NOMINAL_STEP_S < WINDOW_S:
             continue
         for location in IMU_LOCATIONS:
@@ -145,7 +152,7 @@ def explore_development(protocol_dir: Path, output_dir: Path, subject_ids: list[
     for subject_id in subject_ids:
         frame = load_subject(protocol_dir, subject_id)
         spectrum += describe_spectrum(frame, subject_id)
-        for segment in split_segments(frame, subject_id, max_time_step_s=1.5 * NOMINAL_STEP_S):
+        for segment in split_segments(frame, subject_id, max_time_step_s=MAX_CLOCK_STEP_S):
             means = segment.frame[channels].mean().to_dict()
             means["mid_time_s"] = segment.frame["timestamp"].mean() - frame["timestamp"].iloc[0]
             means |= {"subject": subject_id, "activity": ACTIVITY_NAMES[segment.activity_id]}
