@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import shutil
 import urllib.request
 import zipfile
@@ -97,15 +98,19 @@ def download_dataset(url: str, raw_dir: Path) -> Path:
     return protocol_dir
 
 
-def load_subject(protocol_dir: Path, subject_id: int) -> pd.DataFrame:
-    """Read all 54 raw columns of one subject, transitions included."""
-    path = Path(protocol_dir) / f"subject{subject_id}.dat"
+def read_raw_file(path: str | Path) -> pd.DataFrame:
+    """Read a file in the 54-column PAMAP2 format, compressed or not."""
     frame = pd.read_csv(path, sep=" ", header=None)
     if frame.shape[1] != len(RAW_COLUMNS):
         raise ValueError(f"{path} has {frame.shape[1]} columns, expected {len(RAW_COLUMNS)}")
     frame.columns = RAW_COLUMNS
     frame["activity_id"] = frame["activity_id"].astype(int)
     return frame
+
+
+def load_subject(protocol_dir: Path, subject_id: int) -> pd.DataFrame:
+    """Read all raw columns of one subject, transitions included."""
+    return read_raw_file(Path(protocol_dir) / f"subject{subject_id}.dat")
 
 
 def split_segments(
@@ -164,3 +169,27 @@ def load_heart_rate_stream(config: dict, subject_id: int) -> tuple[np.ndarray, n
     protocol_dir = download_dataset(config["paths"]["dataset_url"], Path(config["paths"]["raw_dir"]))
     frame = load_subject(protocol_dir, subject_id).dropna(subset=["heart_rate"])
     return frame["timestamp"].to_numpy(), frame["heart_rate"].to_numpy()
+
+
+def write_sample(config: dict) -> Path:
+    """Save a short raw excerpt of every activity of a test subject for ``test.py``."""
+    options = config["sample"]
+    protocol_dir = download_dataset(config["paths"]["dataset_url"], Path(config["paths"]["raw_dir"]))
+    path = protocol_dir / f"subject{options['subject']}.dat"
+    # Copying the text lines keeps the raw format, NaN included.
+    lines = path.read_text().splitlines()
+    activity = np.array([int(line.split(" ", 2)[1]) for line in lines])
+    length = round(options["seconds_per_activity"] * 100)
+    excerpt = []
+    for activity_id in ACTIVITY_NAMES:
+        rows = np.flatnonzero(activity == activity_id)
+        # The middle of the longest bout avoids the start and the end of the activity.
+        bout = max(np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1), key=len)
+        start = bout[0] + (len(bout) - length) // 2
+        excerpt.append((start, lines[start : start + length]))
+    output = Path(options["file"])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(output, "wt", newline="\n") as stream:
+        for _, block in sorted(excerpt, key=lambda item: item[0]):
+            stream.write("\n".join(block) + "\n")
+    return output

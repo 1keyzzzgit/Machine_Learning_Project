@@ -89,7 +89,7 @@ experiments:
     # Rate at which filtering and decimation effects are separated.
     decomposition_rate_hz: 10
   rate_mismatch:
-    models: [lda, random_forest, knn]
+    models: [lda, random_forest, knn, logistic_regression]
   cost:
     timing_repeats: 300
     bytes_per_imu_value: 2      # 13-bit samples stored on 16 bits
@@ -107,7 +107,12 @@ experiments:
     # The rate and every higher tested rate must both satisfy the two limits.
     require_all_higher_rates: true
 
-# Proposed after E6, from development subjects only.
+# Chosen after E6, from development subjects only.
 final:
   sampling_rate_hz: 20
   model: logistic_regression
+
+sample:
+  subject: 105
+  seconds_per_activity: 10
+  file: samples/subject105_sample.dat.gz

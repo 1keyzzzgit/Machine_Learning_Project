@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import joblib
 import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 from sklearn.model_selection import LeaveOneGroupOut, ParameterGrid
 
+from src.data import ACTIVITY_NAMES, load_recordings
 from src.evaluate import score_subject
-from src.features import FeatureSet
+from src.features import FeatureSet, PipelineSettings, build_features
 from src.model import build_model
 
 
@@ -123,3 +127,29 @@ def cross_validate(
         scores.append(key | score_subject(y_true, y_pred))
         predictions.append(pd.DataFrame(key | {"y_true": y_true, "y_pred": y_pred}))
     return pd.DataFrame(scores), pd.concat(predictions, ignore_index=True)
+
+
+def train_final_model(config: dict) -> dict:
+    """Tune and fit the retained model on all development subjects, then save it.
+
+    The saved dictionary holds everything inference needs: fitted pipeline,
+    preprocessing settings (rate, window, filter), class names and parameters.
+    """
+    final = config["final"]
+    settings = PipelineSettings.from_config(config).with_changes(rate_hz=final["sampling_rate_hz"])
+    recordings = load_recordings(config, config["subjects"]["development"])
+    features = build_features(recordings, settings)
+    grid = config["model_grids"][final["model"]]
+    params = tune_on_all(features, final["model"], grid, config["seed"], config["n_jobs"])
+    artifact = {
+        "model_name": final["model"],
+        "params": params,
+        "model": build_model(final["model"], params, config["seed"]).fit(features.X, features.y),
+        "settings": settings,
+        "class_names": ACTIVITY_NAMES,
+        "training_subjects": config["subjects"]["development"],
+    }
+    model_path = Path(config["paths"]["model_file"])
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(artifact, model_path)
+    return artifact

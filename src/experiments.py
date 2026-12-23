@@ -8,13 +8,21 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.metrics import confusion_matrix, silhouette_score
 from sklearn.preprocessing import StandardScaler
+from threadpoolctl import threadpool_limits
 
-from src.data import ACTIVITY_NAMES, IMU_LOCATIONS, load_heart_rate_stream, load_recordings
+from src.data import (
+    ACTIVITY_NAMES,
+    IMU_LOCATIONS,
+    load_heart_rate_stream,
+    load_recordings,
+    write_sample,
+)
 from src.evaluate import paired_differences, score_subject, summarise
 from src.features import FeatureSet, PipelineSettings, build_features, recording_features
 from src.model import MODEL_NAMES, build_model
@@ -431,10 +439,11 @@ def median_time_ms(function, repeats: int) -> float:
     return 1000 * float(np.median(durations))
 
 
+@threadpool_limits.wrap(limits=1)
 def run_cost(study: Study) -> None:
     """E6: minimum rate, data volume, computing time and model size.
 
-    Times are measured on one core of a PC. They rank the options and are not an
+    Times are measured on one thread of a PC. They rank the options and are not an
     estimate of energy on a wearable device.
     """
     options = study.options["cost"]
@@ -543,7 +552,7 @@ def run_clustering(study: Study) -> None:
             rows.append(
                 {"k": k, "inertia": model.inertia_, "silhouette": silhouette_score(X, labels)}
             )
-            table = pd.crosstab(activities, pd.Series(labels, name="cluster"))
+            table = pd.crosstab(activities.rename("activity"), pd.Series(labels, name="cluster"))
             rows[-1]["majority_share"] = table.max().sum() / len(X)
             table.to_csv(study.results_dir / f"e7_contingency_{rate_hz}hz_k{k}.csv")
         study.save(pd.DataFrame(rows), f"e7_selection_{rate_hz}hz")
@@ -564,6 +573,29 @@ def save_confusions(study: Study) -> None:
     study.save(pd.concat(tables), "e2_confusions")
 
 
+def evaluate_final_model(study: Study) -> None:
+    """Single evaluation of the saved model on the subjects never used before."""
+    artifact = joblib.load(study.config["paths"]["model_file"])
+    recordings = load_recordings(study.config, study.config["subjects"]["test"])
+    data = build_features(recordings, artifact["settings"])
+    predictions = artifact["model"].predict(data.X)
+    rows = []
+    for subject in np.unique(data.subjects):
+        is_subject = data.subjects == subject
+        scores = score_subject(data.y[is_subject], predictions[is_subject])
+        scores = {
+            ACTIVITY_NAMES[int(key[3:])] if key[3:].isdigit() else key: value
+            for key, value in scores.items()
+        }
+        rows.append({"subject": subject, "windows": is_subject.sum()} | scores)
+    study.save(pd.DataFrame(rows), "final_test_scores")
+    counts = confusion_matrix(data.y, predictions, labels=list(ACTIVITY_NAMES))
+    names = list(ACTIVITY_NAMES.values())
+    table = pd.DataFrame(counts, columns=names)
+    table.insert(0, "true_activity", names)
+    study.save(table, "final_test_confusion")
+
+
 EXPERIMENTS = {
     "tune": tune,
     "e1": run_missing_values,
@@ -575,4 +607,6 @@ EXPERIMENTS = {
     "e6": run_cost,
     "importance": run_importance,
     "e7": run_clustering,
+    "final_test": evaluate_final_model,
+    "sample": lambda study: write_sample(study.config),
 }
